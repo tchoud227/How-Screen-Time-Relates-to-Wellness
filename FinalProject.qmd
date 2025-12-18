@@ -1,0 +1,152 @@
+---
+title: "DS 7130 Final Project"
+author: "Tanim Choudhury"
+format: pdf
+editor: visual
+---
+
+## Loading libraries
+
+```{r, warning = FALSE, message = FALSE}
+library(tidyverse)
+library(ggplot2)
+library(patchwork)
+library(gganimate)
+library(datarium)
+library(rstatix)
+library(ggpubr)
+```
+
+## Import and filter to relevant columns
+
+Note: assuming work directory is set to source file location.
+
+```{r}
+rawData <- read.csv("ScreenTime vs MentalWellness.csv")
+wellnessData <- rawData |> select(screen_time_hours, 
+                                  mental_wellness_index_0_100)
+```
+
+## Integrity check
+
+Viewing a subset of the dataset and noting basic statistics.
+
+```{r}
+print(head(wellnessData))
+summary(wellnessData)
+
+```
+
+## Quantile calculation
+
+Calculating quantile for future operations.
+
+```{r}
+quan1 = summary(wellnessData$screen_time_hours)["1st Qu."]
+quan3 = summary(wellnessData$screen_time_hours)["3rd Qu."]
+```
+
+## Group creation
+
+Create 3 group based on quantiles from daily screentime hr. Specifically using the mutate and case_when function.
+
+```{r}
+wellnessData <- wellnessData |> mutate(screenTimeGroup = case_when(screen_time_hours <= quan1 ~ "Low",screen_time_hours > quan3 ~ "High",TRUE ~ "Medium")) 
+
+wellnessData |> group_by(screenTimeGroup) |> get_summary_stats(mental_wellness_index_0_100,type="mean_sd",show = NULL)
+```
+
+We can see that the summary stats shows that a rank order of High \< Medium \< Low based on their respective mental wellness score mean.
+
+## Sample data visualization
+
+Using the boxplot to compare the screentime groups' sample mean.
+
+```{r include=FALSE}
+bxp <- ggplot(data = wellnessData, aes(x = as.factor(screenTimeGroup), y = mental_wellness_index_0_100)) + 
+  geom_boxplot(aes(fill = as.factor(screenTimeGroup))) +
+  stat_summary(fun = mean,
+    geom = "text",
+    aes(label = round(after_stat(y),1)),  # format to 1 decimal
+    color = "black",
+    size = 4) +
+  labs(title = "MentalWellness rating Across all ScreenTime_Group",
+       x = "ScreenTime_Group",       
+       y = "MentalWellness(0-100)",
+       fill = "screenTimeGroup") +
+  scale_fill_discrete(name = "Screen Time Group",
+                      labels = c("High (10.5+ hrs)","Low (0-7.4 hrs)","Medium (7.4+- 10.5 hrs)"))
+  theme_classic()
+```
+
+```{r}
+bxp
+```
+
+The box plot again shows a rank order of High \< Medium \< Low based on their respective mental wellness score mean.
+
+## Model creation
+
+Creating a model to test statistical significance.
+
+```{r echo=FALSE}
+model <- aov(mental_wellness_index_0_100 ~ screenTimeGroup,data = wellnessData)
+
+model |> broom::tidy()
+```
+
+## Check Normality
+
+Using a visual and testing method to evaluate normality.
+
+```{r}
+model$residuals |>
+  ggqqplot() +
+  labs(title="QQ plot of Model residuals")
+
+st <- model$residuals |>
+  shapiro_test()
+st
+```
+
+We see that the model fails both the visual and test method for normality assumption.
+
+## Check Constant variance
+
+Testing method to check for equality of variance with .
+
+```{r warning=FALSE}
+lt <- wellnessData |> 
+  levene_test(mental_wellness_index_0_100 ~ screenTimeGroup)
+lt
+```
+
+We also see that the model fails this test for constant variance assumption.
+
+## Statistical test
+
+Proving if there is a significant difference with at least one pairwise group with the Krusal-Walis test.
+
+```{r}
+kt <- wellnessData |>
+  kruskal_test(mental_wellness_index_0_100 ~ screenTimeGroup)
+kt
+```
+
+We can see that there is a statistically significant difference in mental wellness scores among at least one pair of screen-time groups.
+
+## Post hoc test
+
+Finding out which pairwise group(s) have a significant difference with the Dunn Post-Hoc test.
+
+```{r}
+dunn <- wellnessData |>
+  dunn_test(mental_wellness_index_0_100 ~ screenTimeGroup)
+dunn
+```
+
+All pairwise comparisons are statistically significant p.adj \< .001.
+
+## Conclusion
+
+In summary, the results of the analysis indicate that if a person is looking to optimize their mental wellness, they should consider having a low daily screentime. Additionally, medium daily screentime was found to have significantly higher mental wellness score than high daily screentime.Overall,People who reported less screen time tend to have higher mental wellness scores.
